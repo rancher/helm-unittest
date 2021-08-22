@@ -1,5 +1,7 @@
 # helm unittest
 
+[![Go Report Card](https://goreportcard.com/badge/github.com/rancher/helm-unittest)](https://goreportcard.com/report/github.com/rancher/helm-unittest)
+
 Unit test for *helm chart* in YAML to keep your chart consistent and robust!
 
 Feature:
@@ -14,12 +16,16 @@ Feature:
 If you are ready for writing tests, check the [DOCUMENT](./DOCUMENT.md) for the test API in YAML.
 
 - [Install](#install)
+- [Docker Usage](#docker-usage)
 - [Get Started](#get-started)
 - [Test Suite File](#test-suite-file)
 - [Usage](#usage)
   - [Flags](#flags)
 - [Example](#example)
 - [Snapshot Testing](#snapshot-testing)
+- [Dependend subchart Testing](#dependend-subchart-testing)
+- [Tests within subchart](#tests-within-subchart)
+- [Frequently Asked Questions](#frequently-asked-questions)
 - [Related Projects / Commands](#related-projects--commands)
 - [Contributing](#contributing)
 
@@ -27,7 +33,7 @@ If you are ready for writing tests, check the [DOCUMENT](./DOCUMENT.md) for the 
 ## Install
 
 ```
-$ helm plugin install https://github.com/lrills/helm-unittest
+$ helm plugin install https://github.com/rancher/helm-unittest
 ```
 
 It will install the latest version of binary into helm plugin directory.
@@ -83,15 +89,23 @@ defined in test suite files.
 ### Flags
 
 ```
---color              enforce printing colored output even stdout is not a tty. Set to false to disable color
--f, --file stringArray   glob paths of test files location, default to tests/*_test.yaml (default [tests/*_test.yaml])
--h, --help               help for unittest
--u, --update-snapshot    update the snapshot cached if needed, make sure you review the change before update
+      --color                  enforce printing colored output even stdout is not a tty. Set to false to disable color
+      --strict                 strict parse the testsuites (default false)
+  -v, --values stringArray     absolute or glob paths of values files location, default no values files
+  -f, --file stringArray       glob paths of test files location, default to tests\*_test.yaml (default [tests\*_test.yaml])
+  -3, --helm3                  parse helm charts as helm3 charts (default false)
+  -q, --failfast               direct quit testing, when a test is failed (default false)
+  -h, --help                   help for unittest
+  -t, --output-type string     the file-format where testresults are written in, accepted types are (JUnit, NUnit, XUnit) (default XUnit)
+  -o, --output-file string     the file where testresults are written in format specified, defaults no output is written to file
+  -u, --update-snapshot        update the snapshot cached if needed, make sure you review the change before update
+  -s, --with-subchart charts   include tests of the subcharts within charts folder (default true)
 ```
 
 ## Example
 
-Check [`__fixtures__/basic/`](./__fixtures__/basic) for some basic use cases of a simple chart.
+Check [`test/data/v2/basic/`](./test/data/v2/basic) for some basic use cases of a simple chart (version < 2).
+Check [`test/data/v3/basic/`](./test/data/v3/basic) for some basic use cases of a simple chart (version > 3).
 
 ## Snapshot Testing
 
@@ -118,12 +132,33 @@ $ helm unittest -u my-chart
 ```
 The cache files is stored as `__snapshot__/*_test.yaml.snap` at the directory your test file placed, you should add them in version control with your chart.
 
+## Dependent subchart Testing
+
+If you have dependent subcharts (installed via `helm dependency`) existed in `charts` directory (they don't need to be extracted), it is possible to unittest these from the root chart. This feature can be helpfull to validate if good default values are accidently overwritten within your default helm chart.
+
+```yaml
+# $YOUR_CHART/tests/xxx_test.yaml
+templates:
+  - charts/postgresql/templates/xxx.yaml
+tests:
+  - it:
+    set:
+      # this time required to prefix with "postgresql."
+      postgresql.somevalue: should_be_scoped
+    asserts:
+      - ...
+```
+Note 1: if dependent subcharts uses an alias, use the alias name in the templates.
+Note 2: using the folder structure in templates can also be used to unittest templates which are placed in subfolders or unittest subcharts from the rootchart.
+
+Check [`test/data/v2/with-subchart/`](./test/data/v2/with-subchart) or [`test/data/v3/with-subchart/`](./test/data/v3/with-subchart) as an example.
+
 ## Tests within subchart
 
 If you have customized subchart (not installed via `helm dependency`) existed in `charts` directory, tests inside would also be executed by default. You can disable this behavior by setting `--with-subchart=false` flag in cli, thus only the tests in root chart will be executed. Notice that the values defined in subchart tests will be automatically scoped, you don't have to add dependency scope yourself:
 
 ```yaml
-# parent-chart/charts/child-chart/tests/xxx_test.yaml
+# with-subchart/charts/child-chart/tests/xxx_test.yaml
 templates:
   - xxx.yaml
 tests:
@@ -134,7 +169,13 @@ tests:
     asserts:
       - ...
 ```
-Check [`__fixtures__/with-subchart/`](./__fixtures__/with-subchart) as an example.
+Check [`test/data/v2/with-subchart/`](./test/data/v2/with-subchart) or [`test/data/v3/with-subchart/`](./test/data/v3/with-subchart) as an example.
+
+## Frequently Asked Questions
+
+As more people use the unittest plugin, more questions will come. Therefore a [Frequently Asked Question page](./FAQ.md) is created to answer the most common questions.
+
+If you are missing an anwer to a question feel free to raise a ticket.
 
 ## Related Projects / Commands
 
@@ -149,6 +190,12 @@ And there are some other helm commands you might want to use:
 
 - [`helm test`](https://github.com/kubernetes/helm/blob/master/docs/helm/helm_test.md): test a release with testing pod defined in chart. Note this does create resources on your cluster to verify if your release is correct. Check the [doc](https://github.com/kubernetes/helm/blob/master/docs/chart_tests.md).
 
+Alternatively, you can also use generic tests frameworks:
+
+- [Python](https://github.com/lrills/helm-unittest/issues/110)
+
+- Go - [terratest](https://blog.gruntwork.io/automated-testing-for-kubernetes-and-helm-charts-using-terratest-a4ddc4e67344)
+
 ## License
 
 MIT
@@ -156,24 +203,22 @@ MIT
 ## Contributing
 
 Issues and PRs are welcome!  
-Before start developing this plugin, you must have [go](https://golang.org/doc/install) and [dep](https://github.com/golang/dep#installation) installed, and run:
+Before start developing this plugin, you must have [go] (https://golang.org/doc/install) >= 1.14 installed, and run:
 
 ```
-git clone git@github.com:lrills/helm-unittest.git
+git clone git@github.com:rancher/helm-unittest.git
 cd helm-unittest
-dep ensure
 ```
 
 And please make CI passed when request a PR which would check following things:
 
-- `dep status` passed. Make sure you run `dep ensure` if new dependencies added.
-- `gofmt` no changes needed. Please run `gofmt -w -s` before you commit.
+- `gofmt` no changes needed. Please run `gofmt -w -s .` before you commit.
 - `go test ./unittest/...` passed.
 
 In some cases you might need to manually fix the tests in `*_test.go`. If the snapshot tests (of the plugin's test code) failed you need to run:
 
 ```
-UPDATE_SNAPSHOTS=true go test ./unittest/...
+UPDATE_SNAPSHOTS=true go test ./...
 ```
 
 This update the snapshot cache file and please add them before you commit.
